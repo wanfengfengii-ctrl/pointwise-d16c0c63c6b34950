@@ -37,3 +37,12 @@
 ## 本地交付
 
 `python3 -B joint_fixture.py` 运行正常双库对照，绘台关停后再分件送达并重开印务。`python3 -B check_project.py` 和 `python3 -B demo.py` 继续运行原回归和原工作日演示。完成合笔功能时，让 `.pointwise-runtime.json` 的核验和演示分别断言和展示合笔业务，核验同时保留原回归。清单的核验和演示使用 argv 数组，`start` 接收其原有主机与端口占位参数，就绪路径为 `/health`。
+
+## 本工程实现口径
+
+- 全馆统一占号口径为 `reserve_first_ack`（首认即保留 `left`、`right` 两个原号；首认后至成组前，普通 `/marks` 占用任一组员原号返回 409 `joint_conflict`，成组后对组员原号的普通确认即使正文相同也返回 409）。该口径随 `GET /joint-marks` 响应的 `occupancy` 字段公布；服务启动可用 `--joint-policy claim_at_formation` 切换为“成组时取号”的对照口径（普通确认可先占组员号，第二台认可时整组失格返回 409 `joint_disqualified`，本次第二认可回滚、首认仍可原参复领）。`joint_fixture.py` 在两节同配置课上分别用真实 HTTP 复演两种口径。
+- `POST /joint-marks` 登记成功与 `GET /joint-marks` 返回同一视图：`lesson`、`joint`、`left`、`right`、`desks`、`occupancy`、`status`（`pending`/`formed`）、`acknowledged`（按开课台序）、`acks`（每台 `ack_id`、`identity`、`stroke`）；成组后另附 `members`（含 `sequence`、`confirmation_id`）。认可成功返回本台原执 `{ack_id, lesson, joint, desk, identity, stroke}`，同参重投逐字返回；异参或异正文返 409。
+- 成组两半在 `confirmed_marks` 中各为正式笔，台内序位取正式成立时刻的 `MAX(sequence)+1`，排在此前其他普通笔之后；两笔携带同一 `joint` 绑定。`GET /deliveries` 的 Version 1 响应在原五字段外增加可选 `joint`：`{"joint": <合笔号>, "members": [<左台身份>, <右台身份>]}`，普通件为 `null`。该绑定随完整交件进入独立印务库，是同组来源证明。
+- `/receipts` 据绑定做串组校验：首半实收即为两个组员槽位登记认领；之后普通同号件充伴返 409 `joint_cross_group`；普通同号件先实收时，后到的合笔交件返 409 且先前首收不变；同原号异交件仍按 `delivery_conflict` 处理。
+- 签件在原有字段外恒带 `joint_steps`（无需合笔时为 `[]`）；合笔签发时每项为 `{"joint": ..., "members": [{"identity": ..., "receipt_id": ...}, ...]}`，成员按左右台序，`receipt_id` 与本库实收首执一致。覆盖扩张同时认显式 `reference` 与合笔绑定：任一半被直接选中、被台内前缀覆盖或被引用链纳入时，另一半实收及其台内前缀齐备才签发，否则仍返回原 200 `pending`。
+- 错误状态沿用总约定：字段/载体不合法 400 `invalid_request`；未知课 404 `lesson_not_found`、未知合笔号或查无正式原号 404（`joint_not_found`/`mark_not_found`）；登记异参、同课重复组、认可异参、占号冲突、串组与失格均 409。查询不写状态；认可原执与已签件均可在失答或重开后按原参复领。

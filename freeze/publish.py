@@ -32,7 +32,9 @@ def finalize_handout(connection: sqlite3.Connection, payload: dict) -> dict:
         coverage = resolve_coverage(ReceiptLedger(connection, lesson), request.selected)
         if coverage.ends is None:
             return request.payload()
-        snapshot = build_snapshot(lesson, handout, coverage.ends, coverage.records)
+        snapshot = build_snapshot(
+            lesson, handout, coverage.ends, coverage.records, coverage.joint_steps,
+        )
         snapshots.save(snapshot)
         issued = requests.record_issued(request, snapshot.issue_id)
         return {**issued.payload(), **snapshot.payload()}

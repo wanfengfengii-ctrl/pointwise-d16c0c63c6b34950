@@ -10,6 +10,34 @@ from intake.receipts import ReceiptLedger
 class CoverageResult:
     ends: tuple[str | int, str | int] | None
     records: tuple[tuple[Delivery, ...], tuple[Delivery, ...]] = ((), ())
+    joint_steps: tuple[dict, ...] = ()
+
+
+def _joint_steps(ledger: ReceiptLedger, records) -> tuple[dict, ...] | None:
+    bindings = {}
+    order = []
+    for entries in records:
+        for delivery in entries:
+            binding = delivery.joint
+            if binding is None or binding.joint in bindings:
+                continue
+            bindings[binding.joint] = binding
+            order.append(binding.joint)
+
+    steps = []
+    for joint_id in sorted(order):
+        binding = bindings[joint_id]
+        members = []
+        for member in binding.members:
+            receipt = ledger.by_original(member)
+            if receipt is None:
+                return None
+            members.append({
+                'identity': member.payload(),
+                'receipt_id': receipt.receipt_id,
+            })
+        steps.append({'joint': joint_id, 'members': members})
+    return tuple(steps)
 
 
 def resolve_coverage(ledger: ReceiptLedger, selection: Selection) -> CoverageResult:
@@ -31,13 +59,21 @@ def resolve_coverage(ledger: ReceiptLedger, selection: Selection) -> CoverageRes
             if additions is None:
                 return CoverageResult(None)
             for delivery in additions:
-                if delivery.reference is None:
-                    continue
-                target = find_received_original(ledger, delivery.reference)
-                if target is None:
-                    return CoverageResult(None)
-                peer = 1 - side
-                required[peer] = max(required[peer], target.sequence)
+                if delivery.reference is not None:
+                    target = find_received_original(ledger, delivery.reference)
+                    if target is None:
+                        return CoverageResult(None)
+                    peer = 1 - side
+                    required[peer] = max(required[peer], target.sequence)
+                if delivery.joint is not None:
+                    for member in delivery.joint.members:
+                        if member.key() == delivery.identity.key():
+                            continue
+                        target = find_received_original(ledger, member)
+                        if target is None:
+                            return CoverageResult(None)
+                        peer = lesson.desks.index(member.desk)
+                        required[peer] = max(required[peer], target.sequence)
             prefix.extend(additions)
 
     left, right = prefixes
@@ -45,4 +81,7 @@ def resolve_coverage(ledger: ReceiptLedger, selection: Selection) -> CoverageRes
         left[-1].identity.original if left else 0,
         right[-1].identity.original if right else 0,
     )
-    return CoverageResult(ends, (tuple(left), tuple(right)))
+    joint_steps = _joint_steps(ledger, (tuple(left), tuple(right)))
+    if joint_steps is None:
+        return CoverageResult(None)
+    return CoverageResult(ends, (tuple(left), tuple(right)), joint_steps)

@@ -19,6 +19,7 @@ class HandoutSnapshot:
     plates: list[dict]
     legend: dict
     origins: list[dict]
+    joint_steps: tuple[dict, ...] = ()
 
     def payload(self) -> dict:
         return {
@@ -29,6 +30,7 @@ class HandoutSnapshot:
             'plates': self.plates,
             'legend': self.legend,
             'origins': self.origins,
+            'joint_steps': [dict(step) for step in self.joint_steps],
         }
 
 
@@ -68,9 +70,11 @@ def build_snapshot(
     handout: str,
     last_originals: tuple[str | int, str | int],
     records: tuple[tuple[Delivery, ...], ...],
+    joint_steps: tuple[dict, ...] = (),
 ) -> HandoutSnapshot:
     ends = dict(zip(SIDES, last_originals, strict=True))
     return HandoutSnapshot(
         stable_id('issue', (lesson.lesson, handout)), lesson.lesson, handout, ends,
         render_plates(lesson, records), build_legend(lesson, ends), build_origins(records),
+        joint_steps,
     )

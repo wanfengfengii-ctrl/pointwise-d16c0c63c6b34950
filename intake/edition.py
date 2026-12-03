@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from drawing.preview import find_confirmed_mark
 from drawing.strokes import Stroke, normalize_stroke
 from intake.identity import DeliveryIdentity, decode_identity, validate_identity
+from joint.binding import JointBinding, parse_joint_binding
 from lesson.contract import fields, invalid
 from lesson.register import LessonRecord
 
@@ -17,6 +18,7 @@ class Delivery:
     sequence: int
     stroke: Stroke
     reference: DeliveryIdentity | None
+    joint: JointBinding | None = None
 
     def payload(self) -> dict:
         return {
@@ -25,16 +27,19 @@ class Delivery:
             'sequence': self.sequence,
             'stroke': self.stroke.payload(),
             'reference': self.reference.payload() if self.reference is not None else None,
+            'joint': self.joint.payload() if self.joint is not None else None,
         }
 
 
 def export_delivery(connection: sqlite3.Connection, query: dict) -> dict:
     mark = find_confirmed_mark(connection, query)
-    return Delivery(mark.identity, mark.sequence, mark.stroke, mark.reference).payload()
+    return Delivery(
+        mark.identity, mark.sequence, mark.stroke, mark.reference, mark.joint,
+    ).payload()
 
 
 def decode_delivery(value, lesson: LessonRecord) -> Delivery:
-    body = fields(value, DELIVERY_FIELDS)
+    body = fields(value, DELIVERY_FIELDS, ('joint',))
     if type(body['version']) is not int or body['version'] != 1:
         raise invalid('Unsupported delivery version')
     sequence = body['sequence']
@@ -48,4 +53,9 @@ def decode_delivery(value, lesson: LessonRecord) -> Delivery:
     if body['reference'] is not None:
         reference = decode_identity(body['reference'])
         validate_identity(reference, lesson, reference_from=identity.desk)
-    return Delivery(identity, sequence, stroke, reference)
+    joint = None
+    if body.get('joint') is not None:
+        joint = parse_joint_binding(body['joint'], lesson)
+        if identity.key() not in {member.key() for member in joint.members}:
+            raise invalid('The delivery identity must be one of the joint members')
+    return Delivery(identity, sequence, stroke, reference, joint)

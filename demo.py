@@ -44,9 +44,9 @@ class Client:
 
 
 @contextmanager
-def running_service(database):
+def running_service(database, joint_policy='reserve_first_ack'):
     initialize_database(database)
-    with MuralHTTPServer(database, 0) as server:
+    with MuralHTTPServer(database, 0, joint_policy=joint_policy) as server:
         worker = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05})
         worker.start()
         try:
